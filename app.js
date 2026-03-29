@@ -7,10 +7,44 @@ const API_BASE =
 let PRODUCTS = [];
 let ORDERS = [];
 let SHIPPINGS = [];
+let AUTO_SYNC_TIMER = null;
+let AUTO_SYNC_FAIL_COUNT = 0;
+
+const AUTO_SYNC_STORAGE_KEY = "korual_auto_sync_settings_v1";
+const DEFAULT_AUTO_SYNC_SETTINGS = {
+  enabled: false,
+  intervalSec: 300,
+  lastSuccessAt: "",
+  lastFailAt: "",
+};
+let AUTO_SYNC_SETTINGS = { ...DEFAULT_AUTO_SYNC_SETTINGS };
+
+function loadAutoSyncSettings() {
+  try {
+    const raw = localStorage.getItem(AUTO_SYNC_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_AUTO_SYNC_SETTINGS };
+
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_AUTO_SYNC_SETTINGS,
+      ...parsed,
+      intervalSec: N(parsed.intervalSec) || DEFAULT_AUTO_SYNC_SETTINGS.intervalSec,
+      enabled: Boolean(parsed.enabled),
+    };
+  } catch (err) {
+    console.warn("auto sync setting parse fail", err);
+    return { ...DEFAULT_AUTO_SYNC_SETTINGS };
+  }
+}
+
+function saveAutoSyncSettings() {
+  localStorage.setItem(AUTO_SYNC_STORAGE_KEY, JSON.stringify(AUTO_SYNC_SETTINGS));
+}
 
 // 공통: 시트 로드
 async function loadSheet(sheetName) {
   const res = await fetch(`${API_BASE}?sheet=${encodeURIComponent(sheetName)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status} - ${sheetName} load failed`);
   const json = await res.json();
   return json.data || [];
 }
@@ -40,6 +74,7 @@ function parseDateFromRow(row) {
   }
   return null;
 }
+
 function isSameDay(a, b) {
   return (
     a &&
@@ -70,12 +105,12 @@ function renderProducts() {
   const sortValue = document.getElementById("product-sort")?.value || "name";
   let list = [...PRODUCTS];
 
-  if (sortValue === "price_desc")
+  if (sortValue === "price_desc") {
     list.sort((a, b) => N(b["판매가(KRW)"]) - N(a["판매가(KRW)"]));
-  if (sortValue === "name")
-    list.sort((a, b) =>
-      S(a.상품명).localeCompare(S(b.상품명), "ko")
-    );
+  }
+  if (sortValue === "name") {
+    list.sort((a, b) => S(a.상품명).localeCompare(S(b.상품명), "ko"));
+  }
 
   renderCards(
     list,
@@ -112,8 +147,9 @@ function renderOrders() {
   if (filterValue !== "all") {
     list = list.filter((o) => {
       const st = S(o["배송상태(API)"] || o["배송상태"] || o["상태"]);
-      if (filterValue === "paid")
+      if (filterValue === "paid") {
         return st.includes("결제") || st.includes("완료") || st.includes("주문");
+      }
       if (filterValue === "shipping") return st.includes("배송중");
       if (filterValue === "done") return st.includes("배송완료");
       if (filterValue === "delayed") return st.includes("배송지연");
@@ -162,14 +198,10 @@ function renderOrders() {
           <td>${S(o.상품명) || "-"}<br><span class="muted">x ${
         S(o.수량) || 1
       }</span></td>
-          <td class="right">${
-            amount ? amount.toLocaleString() + "원" : "-"
-          }</td>
+          <td class="right">${amount ? amount.toLocaleString() + "원" : "-"}</td>
           <td>${S(o.채널) || "-"}</td>
           <td>${S(o.주문일시) || S(o.날짜) || "-"}</td>
-          <td><span class="${badgeClass(status)}">${
-        status || "-"
-      }</span></td>
+          <td><span class="${badgeClass(status)}">${status || "-"}</span></td>
           <td>${S(o.트래킹번호) || "-"}</td>
         </tr>
       `;
@@ -179,8 +211,7 @@ function renderOrders() {
 
 // Shipping 렌더 (네 시트 헤더 기준)
 function renderShipping() {
-  const filterValue =
-    document.getElementById("shipping-filter")?.value || "all";
+  const filterValue = document.getElementById("shipping-filter")?.value || "all";
   const q = S(document.getElementById("global-search")?.value).toLowerCase();
 
   let list = [...SHIPPINGS];
@@ -269,8 +300,56 @@ function renderStats() {
   if (lu) lu.textContent = `Last updated: ${today.toLocaleString()}`;
 }
 
+function renderAutoSyncStatus() {
+  const statusEl = document.getElementById("sync-status");
+  const lastSuccessEl = document.getElementById("sync-last-success");
+  const lastFailEl = document.getElementById("sync-last-fail");
+  const failCountEl = document.getElementById("sync-fail-count");
+
+  if (statusEl) {
+    statusEl.textContent = AUTO_SYNC_SETTINGS.enabled
+      ? `ON (${AUTO_SYNC_SETTINGS.intervalSec}초)`
+      : "OFF";
+  }
+
+  if (lastSuccessEl) {
+    lastSuccessEl.textContent = AUTO_SYNC_SETTINGS.lastSuccessAt
+      ? new Date(AUTO_SYNC_SETTINGS.lastSuccessAt).toLocaleString()
+      : "-";
+  }
+
+  if (lastFailEl) {
+    lastFailEl.textContent = AUTO_SYNC_SETTINGS.lastFailAt
+      ? new Date(AUTO_SYNC_SETTINGS.lastFailAt).toLocaleString()
+      : "-";
+  }
+
+  if (failCountEl) failCountEl.textContent = String(AUTO_SYNC_FAIL_COUNT);
+}
+
+function stopAutoSync() {
+  if (!AUTO_SYNC_TIMER) return;
+  clearInterval(AUTO_SYNC_TIMER);
+  AUTO_SYNC_TIMER = null;
+}
+
+function startAutoSync() {
+  stopAutoSync();
+  if (!AUTO_SYNC_SETTINGS.enabled) {
+    renderAutoSyncStatus();
+    return;
+  }
+
+  const ms = Math.max(30, N(AUTO_SYNC_SETTINGS.intervalSec)) * 1000;
+  AUTO_SYNC_TIMER = setInterval(() => {
+    refreshAll({ isAuto: true });
+  }, ms);
+  renderAutoSyncStatus();
+}
+
 // 전체 새로고침(3개 시트 동시 로드)
-async function refreshAll() {
+async function refreshAll(options = {}) {
+  const isAuto = Boolean(options.isAuto);
   try {
     const [p, o, s] = await Promise.all([
       loadSheet("Product_DB"),
@@ -286,9 +365,25 @@ async function refreshAll() {
     renderOrders();
     renderShipping();
     renderStats();
+
+    AUTO_SYNC_FAIL_COUNT = 0;
+    AUTO_SYNC_SETTINGS.lastSuccessAt = new Date().toISOString();
+    saveAutoSyncSettings();
+    renderAutoSyncStatus();
   } catch (err) {
     console.error(err);
-    alert("시트 데이터를 불러오지 못했어. WebApp 공개/시트명/권한 확인 필요.");
+    AUTO_SYNC_FAIL_COUNT += 1;
+    AUTO_SYNC_SETTINGS.lastFailAt = new Date().toISOString();
+    saveAutoSyncSettings();
+    renderAutoSyncStatus();
+
+    const message =
+      "시트 데이터를 불러오지 못했어. WebApp 공개/시트명/권한 확인 필요.";
+    if (isAuto) {
+      console.warn(`[AUTO SYNC] ${message}`);
+      return;
+    }
+    alert(message);
   }
 }
 
@@ -296,13 +391,9 @@ async function refreshAll() {
 function wireEvents() {
   document.getElementById("refresh-btn")?.addEventListener("click", refreshAll);
 
-  document
-    .getElementById("product-sort")
-    ?.addEventListener("change", renderProducts);
+  document.getElementById("product-sort")?.addEventListener("change", renderProducts);
 
-  document
-    .getElementById("order-filter")
-    ?.addEventListener("change", renderOrders);
+  document.getElementById("order-filter")?.addEventListener("change", renderOrders);
 
   document
     .getElementById("shipping-filter")
@@ -312,13 +403,36 @@ function wireEvents() {
     renderOrders();
     renderShipping();
   });
+
+  document.getElementById("auto-sync-toggle")?.addEventListener("change", (e) => {
+    AUTO_SYNC_SETTINGS.enabled = Boolean(e.target?.checked);
+    saveAutoSyncSettings();
+    startAutoSync();
+  });
+
+  document.getElementById("auto-sync-interval")?.addEventListener("change", (e) => {
+    AUTO_SYNC_SETTINGS.intervalSec = Math.max(30, N(e.target?.value));
+    saveAutoSyncSettings();
+    startAutoSync();
+  });
+
+  document.getElementById("test-sync-btn")?.addEventListener("click", async () => {
+    await refreshAll();
+    alert("연동 테스트를 완료했습니다.");
+  });
 }
 
 // 시작
 (async function init() {
+  AUTO_SYNC_SETTINGS = loadAutoSyncSettings();
   wireEvents();
-  await refreshAll();
 
-  // 60초마다 자동 갱신
-  setInterval(refreshAll, 60000);
+  const autoSyncToggle = document.getElementById("auto-sync-toggle");
+  const autoSyncInterval = document.getElementById("auto-sync-interval");
+  if (autoSyncToggle) autoSyncToggle.checked = AUTO_SYNC_SETTINGS.enabled;
+  if (autoSyncInterval) autoSyncInterval.value = String(AUTO_SYNC_SETTINGS.intervalSec);
+
+  renderAutoSyncStatus();
+  startAutoSync();
+  await refreshAll();
 })();
