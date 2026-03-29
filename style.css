@@ -155,6 +155,10 @@ a {
   font-weight: 700;
 }
 
+.stat-value.small {
+  font-size: 18px;
+}
+
 /* === Section === */
 .section {
   margin-top: 60px;
@@ -165,6 +169,37 @@ a {
   align-items: center;
   justify-content: space-between;
   margin-bottom: 18px;
+}
+
+.automation-panel {
+  border: 1px solid #232327;
+  border-radius: 14px;
+  background: #111114;
+  padding: 18px;
+}
+
+.automation-controls {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: end;
+  margin-bottom: 18px;
+}
+
+.switch-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: #17171a;
+  border: 1px solid #2a2a2d;
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.automation-status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 14px;
 }
 
 /* === GRID (카드형) === */

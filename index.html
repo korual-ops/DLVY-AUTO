@@ -60,6 +60,54 @@
       </div>
     </section>
 
+    <!-- AUTOMATION CONTROL -->
+    <section id="automation" class="section">
+      <div class="section-head">
+        <h2>코루알 연동 자동화 시스템</h2>
+      </div>
+
+      <div class="automation-panel">
+        <div class="automation-controls">
+          <label class="switch-wrap">
+            <input id="auto-sync-toggle" type="checkbox" />
+            <span>자동 동기화 사용</span>
+          </label>
+
+          <label>
+            <span class="muted">동기화 주기</span>
+            <select id="auto-sync-interval" class="select">
+              <option value="30">30초</option>
+              <option value="60">1분</option>
+              <option value="180">3분</option>
+              <option value="300" selected>5분</option>
+              <option value="600">10분</option>
+            </select>
+          </label>
+
+          <button id="test-sync-btn" class="btn">연동 테스트 실행</button>
+        </div>
+
+        <div class="automation-status-grid">
+          <div class="stat-card">
+            <div class="stat-title">자동 동기화 상태</div>
+            <div id="sync-status" class="stat-value small">OFF</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-title">마지막 성공 시각</div>
+            <div id="sync-last-success" class="stat-value small">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-title">마지막 실패 시각</div>
+            <div id="sync-last-fail" class="stat-value small">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-title">연속 실패 횟수</div>
+            <div id="sync-fail-count" class="stat-value small">0</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- PRODUCTS -->
     <section id="products" class="section">
       <div class="section-head">
